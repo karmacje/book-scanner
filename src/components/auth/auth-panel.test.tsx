@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthPanel } from "./auth-panel";
 
@@ -137,6 +137,76 @@ describe("AuthPanel", () => {
         screen.getByRole("button", { name: "Sign in" }).hasAttribute("disabled"),
       ).toBe(false);
     });
+  });
+
+  it("prevents mode changes while a request is pending", async () => {
+    const { signInWithPassword } = renderAuthPanel();
+    let resolveSignIn!: (result: AuthResult) => void;
+    signInWithPassword.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSignIn = resolve;
+        }),
+    );
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "reader@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "correct-horse" },
+    });
+
+    const form = screen.getByRole("button", { name: "Sign in" }).closest("form");
+    const toggle = screen.getByRole("button", { name: "Create an account" });
+    expect(form).not.toBeNull();
+    act(() => {
+      form?.dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true }),
+      );
+      fireEvent.click(toggle);
+    });
+
+    expect(
+      screen.getByRole("heading", { name: "Welcome back" }),
+    ).toBeTruthy();
+    expect(toggle.hasAttribute("disabled")).toBe(true);
+
+    resolveSignIn({ error: new Error("Invalid login credentials") });
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Invalid login credentials",
+      );
+      expect(
+        screen.getByRole("button", { name: "Sign in" }).hasAttribute("disabled"),
+      ).toBe(false);
+    });
+  });
+
+  it("announces the pending state politely", () => {
+    const { signInWithPassword } = renderAuthPanel();
+    signInWithPassword.mockImplementationOnce(
+      () => new Promise(() => {}),
+    );
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "reader@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "correct-horse" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    expect(
+      screen
+        .getByRole("button", { name: "Please wait..." })
+        .getAttribute("aria-live"),
+    ).toBe("polite");
+  });
+
+  it("uses dark text on the oxblood submit button", () => {
+    renderAuthPanel();
+
+    expect(
+      screen.getByRole("button", { name: "Sign in" }).getAttribute("class"),
+    ).toContain("text-[var(--charcoal)]");
   });
 
   it("clears sign-in errors when switching modes", async () => {

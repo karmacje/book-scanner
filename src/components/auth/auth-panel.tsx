@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 export interface EmailPasswordAuthClient {
   auth: {
@@ -39,6 +39,8 @@ function getErrorMessage(error: unknown): string {
 
 export function AuthPanel({ client }: AuthPanelProps) {
   const [mode, setMode] = useState<"signIn" | "signUp">("signIn");
+  const modeRef = useRef<"signIn" | "signUp">("signIn");
+  const busyRef = useRef(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -47,18 +49,27 @@ export function AuthPanel({ client }: AuthPanelProps) {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busyRef.current) {
+      return;
+    }
+
+    const submittedMode = modeRef.current;
+    busyRef.current = true;
     setBusy(true);
     setError("");
     setMessage("");
 
     try {
-      if (mode === "signIn") {
+      if (submittedMode === "signIn") {
         const { error: signInError } = await client.auth.signInWithPassword({
           email: email.trim(),
           password,
         });
         if (signInError) {
           throw signInError;
+        }
+        if (modeRef.current !== submittedMode) {
+          return;
         }
         return;
       }
@@ -71,22 +82,33 @@ export function AuthPanel({ client }: AuthPanelProps) {
         throw signUpError;
       }
 
+      if (modeRef.current !== submittedMode) {
+        return;
+      }
+
       setMessage(
         data.session
           ? "Your account is ready."
           : "Account created. Check your email to confirm before signing in.",
       );
     } catch (submitError) {
-      setError(getErrorMessage(submitError));
+      if (modeRef.current === submittedMode) {
+        setError(getErrorMessage(submitError));
+      }
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
 
   function toggleMode() {
-    setMode((currentMode) =>
-      currentMode === "signIn" ? "signUp" : "signIn",
-    );
+    if (busyRef.current) {
+      return;
+    }
+
+    const nextMode = modeRef.current === "signIn" ? "signUp" : "signIn";
+    modeRef.current = nextMode;
+    setMode(nextMode);
     setError("");
     setMessage("");
   }
@@ -209,7 +231,8 @@ export function AuthPanel({ client }: AuthPanelProps) {
                 </p>
               )}
               <button
-                className="min-h-12 w-full rounded-lg bg-[var(--oxblood)] px-5 font-semibold text-white transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-60"
+                aria-live="polite"
+                className="min-h-12 w-full rounded-lg bg-[var(--oxblood)] px-5 font-semibold text-[var(--charcoal)] transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-60"
                 disabled={busy}
                 type="submit"
               >
@@ -227,6 +250,7 @@ export function AuthPanel({ client }: AuthPanelProps) {
                 : "Already have an account?"}{" "}
               <button
                 className="inline-flex min-h-11 items-center rounded-lg px-3 font-semibold text-[var(--ink)] underline decoration-[var(--rule)] underline-offset-4 transition hover:bg-[var(--paper)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ink)]"
+                disabled={busy}
                 onClick={toggleMode}
                 type="button"
               >
